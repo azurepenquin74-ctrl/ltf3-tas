@@ -1,0 +1,2 @@
+import com.jpexs.decompiler.flash.SWF; import com.jpexs.decompiler.flash.abc.ABC; import java.io.*;
+public class FindStrAny { public static void main(String[]a)throws Exception{ SWF swf; try(FileInputStream f=new FileInputStream(a[0])){swf=new SWF(f,false);} ABC abc=swf.getAbcList().get(0).getABC(); String n=a[1]; for(int i=1;i<abc.constants.getStringCount();i++){ String s=abc.constants.getString(i); if(s!=null && s.equals(n)) System.out.println(i+" : "+s); } } }

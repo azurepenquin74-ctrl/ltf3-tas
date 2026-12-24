@@ -1,0 +1,179 @@
+================================================================================
+LEARN TO FLY 3 (Steam 1.3.1) - IN-GAME CODES AND REWARD KEYS
+================================================================================
+Recovered from the 1.3.1 SWF decompile. Where the codes live:
+  - src/paidshop/EnterCodeButton.as  (redeem / validation / reward handling)
+  - src/paidshop/ServerCodes.as      (unknown codes are sent to the LBG server)
+  - src/system/Global.as             (hardcoded promo-code strings)
+  - src/system/KeyReader.as          (generated key validation: salts/hashes)
+  - src/system/RewardsData.as        (tier rewards applied from rewardKeys)
+  - src/gui/EnterCodeBox.as          (code entry dialog)
+
+Entry point in game: My Purchases -> Enter/Redeem Code.
+
+
+--------------------------------------------------------------------------------
+1. HARDCODED LOCAL CODES
+--------------------------------------------------------------------------------
+These are matched directly in EnterCodeButton.enterRewardCode. They are
+case-sensitive, except "stefan".
+
+Code                  Reward
+--------------------  ----------------------------------------------------
+ltf3mailinglistbonus  Reward key "mailListBonus": 200 Bonus Points (one-time).
+ThisIsAnAwesomeCode   Reward key "ltf2Mobile", adds unlock key "ltf2":
+                      unlocks Glider (body), The Brick (boost), and
+                      Cruise Missile (stage).
+BirdIsTheWord         Reward key "bpPromo1": +250 Bonus Points (one-time).
+WhoSaysWeCantFly      Reward key "bpPromo2": +250 Bonus Points (one-time).
+IBelieveICanFly       Reward key "bpPromo3": +250 Bonus Points (one-time).
+GetInline             +150 Sardines (one-time; recorded in
+                      steamTransactionsApplied as "GetInline").
+stefan                NOT a reward code. Any capitalization opens the
+                      StefanScreen easter egg, then shows the fake error
+                      "Error # 573F4N-P1S-570P / Stefan says no."
+                      Closing it calls Main.quitGame(). No reward.
+
+Notes:
+- The three bpPromo codes each call earnBonusPoints(250, false) directly, so
+  their +250 BP each stacks with each other and with other rewards.
+- TimeSureDoesFly is defined in Global.as as FastForwardCode, but nothing in
+  EnterCodeButton checks it. It is NOT a working local code; it falls through
+  to the server redemption path.
+- Any other string goes to ServerCodes.redeem, which POSTs to the official LBG
+  server (SteamMtx.SERVER_URL, action "redeemCode"). Online/server-issued
+  promo codes therefore cannot be enumerated from the client files, and that
+  path fails when offline.
+- Bonus Points from the mailing-list code and from KeyReader keys use the
+  "highest tier wins" model (bonusPointsEarned = max), whereas the three
+  bpPromo codes add 250 each on top.
+
+
+--------------------------------------------------------------------------------
+2. GENERATED KEYREADER REWARD KEYS
+--------------------------------------------------------------------------------
+Besides the literal codes, the game accepts generated reward keys. There is
+no fixed list in the game: they are validated cryptographically, and the
+second "~"-separated field of the payload selects the reward tier.
+
+Key format / validation (KeyReader.decodeKeyToArray):
+  1. Base64-decode the entered string.
+  2. Inflate (zlib decompress) it.
+  3. Read a UTF string: 3-char prefix + middle + 1-char suffix.
+  4. Split middle on "~". Only middle.split("~")[1] chooses the reward tier.
+  5. suffix must equal first hex char of MD5(middle + SALT1).
+  6. prefix must equal first 3 hex chars of SHA1(middle + suffix + SALT2).
+  Salts are defined in KeyReader.as.
+
+The whole key string is stored in ProfileState.rewardKeys, so each exact key
+is one-time per profile. The best key sets the BP / BP multiplier / gravity /
+fuel / unlock tier; the free support Sardines are a one-time top-up based on
+the highest tier redeemed. The payload outside the tier field (e.g. the
+"TAS" part and the trailing name) is arbitrary; any payload with a correctly
+hashed key and a tier in the second field gives that tier's reward.
+
+
+Reward tiers
+------------
+Shorthand:
+  NoAds   = removes ads
+  Custom  = extra character customization
+  Beer    = Beer Keg body
+  Kick    = Kick-Starter launcher
+  Capt    = Captain Supporter body
+  Cash    = Cash Drive boost
+  Balloon = Balloon Array stage
+  "-"     = no change / none
+  Gravity and Fuel are multipliers applied only when not "-".
+
+Tier       BP     BP mult  Other unlocks                                    Gravity  Fuel   Support Sardines
+---------  -----  -------  -----------------------------------------------  -------  -----  ----------------
+ks10       2500   3x       NoAds, Custom, Beer, Kick, Capt, Cash, Balloon   0.85x    1.15x  2000
+ks9 / ks8  2500   3x       NoAds, Custom, Beer, Kick, Capt, Cash, Balloon   0.90x    1.10x  2000
+ks7sp      2500   2.5x     NoAds, Custom, Beer, Kick, Capt, Cash, Balloon   0.90x    1.10x  1500
+ks7        2500   2.5x     NoAds, Custom, Beer, Kick, Cash, Balloon         -        -      1500
+ks6        2500   2x       NoAds, Custom, Beer, Kick, Cash                   -        -      1500
+ks5sp      2500   1.6x     NoAds, Custom, Beer, Kick                        0.95x    1.05x  1500
+ks5        2500   1.6x     NoAds, Custom, Beer, Cash                         -        -      1500
+ks4        2000   1.45x    NoAds, Custom, Beer, Kick                         -        -      1500
+ks3        1500   1.3x     NoAds, Custom, Beer                                -        -      1500
+ks2        1000   1.15x    NoAds                                             -        -      500
+ks1sp       750   -        NoAds                                             -        -      1000
+ks1         500   -        NoAds                                             -        -      1000
+ks0         500   -        NoAds                                             -        -      1000
+fb1         250   -        -                                                 -        -      100
+ref8       2500   2x       NoAds, Custom, Beer, Kick, Cash, Balloon          -        -      500
+ref7       2000   1.5x     NoAds, Custom, Beer, Kick, Cash                   -        -      500
+ref6       1750   1.25x    NoAds, Custom, Beer, Kick                         -        -      300
+ref5       1500   1.2x     NoAds, Custom, Beer, Kick                         -        -      300
+ref4       1250   1.15x    NoAds, Custom, Beer                                -        -      300
+ref3        750   1.1x     NoAds, Custom                                    -        -      100
+ref2        500   1.05x    NoAds                                             -        -      100
+ref1        250   -        NoAds                                             -        -      100
+ref0        250   -        -                                                 -        -      -
+alpha/beta  250   -        -                                                 -        -      300
+any other   150   -        -                                                 -        -      -
+
+Support Sardines tiers: tier 1 = 100, tier 2 = 300, tier 3 = 500,
+tier 4 = 1000, tier 5 = 1500, tier 6 = 2000. The gift is a one-time top-up
+(gotSardinesForSupportKey), not a per-key payout.
+
+Note: ks10, ks9/ks8, ks7sp, ks7, ks6, ks5sp, ks5, ks4, ks3, ks2, ks1sp, ks1,
+ks0, fb1, ref8..ref0, alpha, beta are the tier identifiers checked in the
+code. Anything else (shown as "any other") gets the default 150 BP reward.
+The tier matching is done by the exact strings above (e.g. "ks7sp" and
+"ks7" are distinct).
+
+
+Valid example keys
+------------------
+Each line is:  tier  key
+These were generated with the game's own KeyReader algorithm using the
+payload "TAS~<tier>~demo", and every key below has been verified to decode
+and validate against the 1.3.1 KeyReader salts. Only the second "~" field
+matters, so any arbitrary payload with a properly computed prefix/suffix is
+equally valid.
+
+ks10     eJxjEDQzMAhxDK7LLjY0qEtJzc23BAAvyQWp
+ks9      eJxjEEgzSw1xDK7LLrasS0nNzTcBADG+BeY=
+ks8      eJxjEDA2tQxxDK7LLraoS0nNzbcAACwUBYk=
+ks7sp    eJxjEDI0Ng1xDK7LLjYvLqhLSc3NNwIAOKkGXw==
+ks7      eJxjEDBJMwpxDK7LLjavS0nNzbcEAC6bBbQ=
+ks6      eJxjEEgyMgtxDK7LLjarS0nNzTcDAC6dBa4=
+ks5sp    eJxjEEpJNAhxDK7LLjYtLqhLSc3NTwUAPx4G7A==
+ks5      eJxjELBITgpxDK7LLjatS0nNzTcFADE8Bd8=
+ks4      eJxjEDA0MAlxDK7LLjapS0nNzU8BACtzBaU=
+ks3      eJxjEDAwTglxDK7LLjauS0nNzbcAAC39Bao=
+ks2      eJxjEDA1NQhxDK7LLjaqS0nNzU8CACu2BaY=
+ks1sp    eJxjELI0NAhxDK7LLjYsLqhLSc3NTwEAOMMGjA==
+ks1      eJxjEEgzSApxDK7LLjasS0nNzU8CADEwBgM=
+ks0      eJxjEEgzNQ9xDK7LLjaoS0nNzTcBAC7sBa4=
+fb1      eJxjEEhOTQ1xDK5LSzKsS0nNzU8EADOPBiE=
+ref8     eJxjEDRIMw1xDK4rSk2zqEtJzc03AwA0swYR
+ref7     eJxjEDQ0NwlxDK4rSk0zr0tJzc1PBgAx6wYO
+ref6     eJxjEDS2NAtxDK4rSk0zq0tJzc23BAAyGgXp
+ref5     eJxjEDRJtghxDK4rSk0zrUtJzc1PAQA1DQZA
+ref4     eJxjEDQxTApxDK4rSk0zqUtJzc03AQA0LAYH
+ref3     eJxjELQwswxxDK4rSk0zrktJzc03AwAyVAXo
+ref2     eJxjELQwNg9xDK4rSk0zqktJzc03AQAx/QXg
+ref1     eJxjELQ0TQtxDK4rSk0zrEtJzc1PBAA1FQY+
+ref0     eJxjEDQzMApxDK4rSk0zqEtJzc03AwAxVAXW
+alpha    eJxjEDK1NA5xDK5LzCnISKxLSc3NNwAAOcEGcw==
+beta     eJxjELQwNA1xDK5LSi1JrEtJzc23BAAy3QYO
+mystery  eJxjEElLMwpxDK7LrSwuSS2qrEtJzc1PAQBSTAgd
+
+("mystery" is the example for the default "any other" tier; its second "~"
+field is "mystery", which is not one of the named tiers and so grants the
+default 150 BP / no unlocks.)
+
+
+--------------------------------------------------------------------------------
+3. SUMMARY
+--------------------------------------------------------------------------------
+- Practically usable built-in literal codes: the seven at the top
+  (six reward codes + the "stefan" easter egg).
+- The key system accepts any correctly hashed key whose second "~" field is a
+  tier identifier from the table above.
+- Online codes are validated by the official server and are not stored in
+  the client.
+================================================================================

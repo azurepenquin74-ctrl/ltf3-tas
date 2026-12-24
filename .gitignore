@@ -1,0 +1,5 @@
+# Local/experimental SWF scratch builds and logs
+swf/_*.swf
+swf/_*.pcode
+*.log
+node_modules/

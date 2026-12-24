@@ -1,0 +1,792 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LTF3 TAS (Beta)</title>
+  <link rel="stylesheet" href="/web/style.css?v=beta20261223p67">
+</head>
+<body>
+  <div class="app">
+    <header class="bar">
+      <div>
+        <h1>Learn to Fly 3 TAS</h1>
+        <div class="sub">Ruffle nightly 0.8.0-nightly.2026.10.20 (Steam port version) - Steam release 1.3.1 SWF: <code id="swfLabel">/swf/LtF3_tas_beta.swf</code></div>
+      </div>
+      <div class="status" id="status">Loading Ruffleâ€¦</div>
+    </header>
+
+    <main class="layout">
+      <section class="player-panel">
+        <div class="player-wrap" id="playerWrap">
+          <div id="playerContainer" class="player-container"></div>
+          <div id="tasOverlay" class="tas-overlay" hidden>
+            <div id="tasOverlayFrame">Frame: 0</div>
+            <div id="tasOverlayTime">Time: 0:00.000</div>
+          </div>
+        </div>
+        <div class="row controls">
+          <button id="btnLoad">Load Modded SWF (Steam 1.3.1)</button>
+          <button id="btnLoadOrig">Load Original Steam 1.3.1 SWF</button>
+          <button id="btnPlay">Play</button>
+          <button id="btnPause">Pause</button>
+          <button id="btnFrame">Frame+</button>
+          <label>Speed <input id="speed" type="number" min="0.1" max="4" step="0.1" value="1"></label>
+          <label>FPS <input id="fps" type="number" min="1" max="120" step="1" value="30"></label>
+          <label><input id="recordInputs" type="checkbox" checked> Record inputs</label>
+        </div>
+        <div class="row controls">
+          <button id="btnTasPause">TAS Pause</button>
+          <button id="btnTasResume">TAS Resume</button>
+          <button id="btnTasStep">TAS Step</button>
+          <label>Steps <input id="tasSteps" type="number" min="1" max="1000" step="1" value="1"></label>
+          <label title="Force DeltaTimer to return a constant game-frame delta instead of the variable real-time frame delta. On by default for deterministic TAS runs. 0.9230769 = 60/65 (native 65fps game frame)."><input id="tasFixedDelta" type="checkbox" checked> Fixed delta</label>
+          <label title="Game-frame delta used when Fixed delta is checked (60/65 = native 65fps step).">Delta <input id="tasDelta" type="number" min="0.01" max="5" step="any" value="0.9230769230769231" style="width:120px;"></label>
+        </div>
+        <div class="row controls">
+          <span class="muted small" title="Performance options: render scale lowers the Ruffle canvas resolution (upscaled to the same 960x600 display) to cut GPU fill cost; preferred renderer and capture compatibility apply on the next Load SWF. Preserving the WebGL drawing buffer makes screenshots/review capture reliable but can significantly slow WebGL, so it is off by default.">Performance:</span>
+          <label title="Ruffle canvas render resolution. 100% = 960x600 (default); lower values render fewer pixels and upscale to the same displayed size, reducing GPU/raster cost on slow machines. Applies immediately.">Render scale <select id="perfRenderScale">
+            <option value="1">100% (960x600)</option>
+            <option value="0.75">75% (720x450)</option>
+            <option value="0.5">50% (480x300)</option>
+            <option value="0.25">25% (240x150)</option>
+          </select></label>
+          <label title="Ruffle preferred renderer; applies on the next Load Modded/Original SWF click. Auto lets Ruffle choose (currently wgpu-webgl); WebGPU may be faster on supported browsers/GPUs, otherwise Ruffle falls back to WebGL. Synced with the right-sidebar Rendering &amp; FPS Options panel.">Ruffle renderer <select id="perfRenderer">
+            <option value="auto">Auto</option>
+            <option value="webgpu">WebGPU (if supported)</option>
+            <option value="wgpu-webgl">WGPU over WebGL</option>
+            <option value="webgl">WebGL</option>
+          </select></label>
+          <label title="Force preserveDrawingBuffer on Ruffle's WebGL context so review screenshots and overlay video capture always read pixels reliably. This can significantly reduce FPS; leave unchecked for normal TAS/planner runs. Applies on next Load SWF click."><input id="preserveWebglBuffer" type="checkbox"> Capture compat (preserve WebGL buffer; slower, next Load SWF)</label>
+          <span id="perfStatus" class="muted small"></span>
+        </div>
+        <div class="row controls">
+          <label><input id="rngEnabled" type="checkbox"> Seed RNG (legacy bridge)</label>
+          <label>Seed <input id="rngSeed" type="number" min="1" step="1" value="1"></label>
+          <button id="btnSetRng">Set RNG</button>
+          <button id="btnReadState">Read State</button>
+        </div>
+        <div class="row controls">
+          <label title="Enable RNG seeding, queues, DAY random forcing (roulette/cutscene) and deterministic stream seeds. Planner START lines can also set this per save with forceRng (or forceRng=on / forceRng=off); cleanPath/diyFullPower tokens auto-enable it for that START. Checking/unchecking this box automatically adds/removes forceRng on the first planner START line."><input id="forceRng" type="checkbox"> Force RNG</label>
+        </div>
+        <div class="muted small" id="forceRngWarning" style="color:#e0a030; margin-top:-4px; margin-bottom:8px;">
+          Warning: forcing RNG changes random outcomes (seeds, queues, launcher cutscenes, Russian Roulette, obstacle rolls) and can invalidate a TAS.
+        </div>
+        <div class="row controls">
+          <label title="Fix Ruffle's native ActionScript Math.random stream (shared by all unseeded calls). Input the low 32 bits of the timestamp_micros seed; web Date is millisecond-granular so valid seeds are multiples of 8. Leave blank for the stock wall-clock seed. Applies when an SWF is loaded.">Ruffle native seed <input id="ruffleSeed" type="text" placeholder="auto (clock)" style="width:110px" disabled></label>
+          <span class="muted small" id="ruffleSeedNote">Requires Force RNG; applies on Load SWF.</span>
+        </div>
+        <div class="row controls" id="plannerPresetRow">
+          <label title="Steam launcher: LTF3TASSteam.exe's Max bonus preset checkbox (CLI --max-bonus / --preset=maxbonus or --preset=off; control-panel URL preset=maxbonus|off) sets this option for that launch, overriding any older saved setting. Max bonus preset: loads a fresh stock profile ONCE when the game/program loads (blank progress, 0 BP, 0 Sardines, empty premium cache, RP timer = now, first-time purchase bonus / PaidShop tutorial gift reset; the TAS auto-finisher completes that tutorial with a real first-free consumable purchase) and keeps its progress across STARTs/runs so bonus shop upgrades/BP/unlocks persist over many story-mode runs. Turns off TAS profile/save-progress shortcuts: Unlock all items, Custom Unlock Settings, Unlock bonus shop &amp; black market upgrades, TAS over-level / Bonus shop Off profile edits, and Registry unlock-key rewrites. Items/unlocks/BP/Sardines come only from normal gameplay (black market, codes, packs, bonus shop spending). Pack Planner card forcing remains available and is validated against the live/fresh unlock state so only stock-valid card sequences/formations that can happen in game can be forced."><input id="presetMaxBonus" type="checkbox"> Preset: Max bonus (fresh stock profile once on load)</label>
+          <span class="muted small" id="plannerPresetStatus">Preset off: custom TAS profile setup.</span>
+        </div>
+        <div class="row controls">
+          <label><input id="unlockAllItems" type="checkbox"> Unlock all items</label>
+          <label><input id="unlockAllUpgrades" type="checkbox"> Unlock bonus shop &amp; black market upgrades</label>
+          <label title="Does NOT use the game's Bonus shop upgrades Off setting (which also disables all bonus buffs). When checked, keeps the completed bonus shop active (optionBonusUpgradesMode=On, all 20 non-over-level bonus items maxed and bonus buffs on) and sets all four over-level bonus shop items (Body &amp; Launcher, Stage, Boost, Bonus items) to level 0, so shift-click upgrade max stops at base max levels without wasting money/frames on over-levels. Uncheck to use the Over-level bonus level input(s) below."><input id="overlevelsOff" type="checkbox"> Turn off over-levels (completed bonus shop, level 0)</label>
+          <label title="Uses the game's stock Bonus shop upgrades = Off mode (optionBonusUpgradesMode=Off): disables all 20 bonus shop buffs and all over-levels. Unlike 'Turn off over-levels', this does not keep the completed bonus shop active. Applies on change / Apply Profile Setup / before planner runs; uncheck to restore the completed bonus shop and over-level settings."><input id="bonusShopOff" type="checkbox"> Turn off bonus shop upgrades (bonus shop Off)</label>
+          <label><input id="fastSettings" type="checkbox"> Fast settings</label>
+          <label><input id="autoSkipCutscenes" type="checkbox" checked> Automatically skip cutscenes</label>
+          <label><input id="predictiveSkip" type="checkbox" checked> Predictive cutscene skip (SWF-side 1-frame dispatch, needs frame-bridge SWF)</label>
+          <button id="btnApplyProfile">Apply Profile Setup</button>
+          <button id="btnCustomUnlock" title="Choose exactly which unlockable shop items are unlocked when the SWF loads.">Custom Unlock Settings...</button>
+          <button id="btnExportSettings" type="button" title="Download current TAS program settings (profile setup, fast/cutscene skip, shop timing modes, RNG options, Pack Planner force/finish day/RP model, fixed delta) plus the current planner text as ltf3-tas-settings.json. Import this file in LTF3TASSteam.exe's Max bonus preset auto-import area or via Import Settings.">Export Settings</button>
+          <button id="btnImportSettings" type="button" title="Import a settings JSON exported by Export Settings (and its included planner text).">Import Settings</button>
+          <input id="settingsFile" type="file" accept=".json" hidden>
+        </div>
+        <div class="row controls" id="overlevelControlsRow">
+          <label title="Level to set for the over-level bonus shop items (Golden Wrench = Body &amp; Launcher, Golden Hammer = Stage, Golden Pliers = Boost, Golden Scope = Bonus items) when over-levels are enabled. 0 disables over-levels for the selected categories; levels 1-10 grant 10-100 over-levels per category. The other 20 bonus shop items stay completed/maxed and bonus buffs stay active (optionBonusUpgradesMode=On).">Over-level bonus level (0-10) <input id="overlevelsLevel" type="number" min="0" max="10" step="1" value="10" style="width:60px;"></label>
+          <label title="Check to set each over-level bonus category separately instead of using the single level for all categories."><input id="overlevelsPerCategory" type="checkbox"> Set each category individually</label>
+          <span id="overlevelsPerCategoryInputs" hidden>
+            <label title="Golden Wrench level (bodies and launchers): 0 = no over-levels, 1-10 = 10-100 over-levels.">Body &amp; Launcher <input id="overlevelsBody" type="number" min="0" max="10" step="1" value="10" style="width:55px;"></label>
+            <label title="Golden Hammer level (stages): 0 = no over-levels, 1-10 = 10-100 over-levels.">Stage <input id="overlevelsStage" type="number" min="0" max="10" step="1" value="10" style="width:55px;"></label>
+            <label title="Golden Pliers level (boosts): 0 = no over-levels, 1-10 = 10-100 over-levels.">Boost <input id="overlevelsBoost" type="number" min="0" max="10" step="1" value="10" style="width:55px;"></label>
+            <label title="Golden Scope level (bonus items): 0 = no over-levels, 1-10 = 10-100 over-levels.">Bonus <input id="overlevelsBonus" type="number" min="0" max="10" step="1" value="10" style="width:55px;"></label>
+          </span>
+          <span id="overlevelsStatus" class="muted small"></span>
+        </div>
+        <div class="panel">
+          <h3>Day Planner</h3>
+          <div class="row controls">
+            <button id="btnPlannerLoadFile" title="Load a planner text file (.txt, .json, .tasplan) into the Day Planner text box.">Load File</button>
+            <input id="plannerFile" type="file" accept=".txt,.json,.tasplan" hidden>
+            <button id="btnPlannerExport" type="button" title="Download the current Day Planner text as a .tasplan file (load it back with Load File).">Export Planner</button>
+            <button id="btnPlannerRun">Run</button>
+            <button id="btnTasAttemptRun">Run TAS Attempt</button>
+            <button id="btnTasAttemptReview">Review TAS Attempt</button>
+            <label title="Realistic shop timings (default checked): enables the Accurate shop inputs real click/scroll/drag sequence driver when Accurate shop inputs is checked (default); with Accurate unchecked it waits the exact accepted SWF frame count of the equivalent click/key/scroll sequence before applying the stock TAS_shop transaction. Uses the Shop Scroll Table for scrolling items. Copy actions ('Stage 1 copy -> Stage 2') are 1-frame Shift+drag copies into an unlocked empty same-type target."><input id="realisticShopTimings" type="checkbox" checked> Realistic shop timings</label>
+            <label title="Accurate shop inputs (default checked, requires Realistic shop timings and Input packing unchecked): the SWF shop driver dispatches the real UI input sequence through the stock shop listeners (slot click -> BuyBar/UpgradeBar open + Sell click when replacing -> mouse-wheel scrolling -> item row click; Ctrl+click quick sell/swap; Shift+click buy max/upgrade max; Shift+drag copy). No direct ShopEngine transaction calls and no artificial frame waits: panel animation, scroll physics/inertia, UI delays and bridge lag frames are counted. When unchecked (or while Input packing is checked), the older simulated frame-count + direct TAS_shop transaction timing is used."><input id="accurateShopInputs" type="checkbox" checked> Accurate shop inputs (real click/scroll sequence)</label>
+            <label title="Input packing (works with Realistic shop timings, opt-in): lets consecutive shop commands share the same accepted SWF frames when their inputs target already-visible controls and do not require a UI window to open or change first. Quick slot upgrades/downgrades use the stock scroll wheel / quick-arrow path; Input packing now uses multiple distinct stock inputs per frame for numeric upgrades/downgrades: with UpgradeBar closed a numeric upgrade does up to 2 levels/frame (scroll-wheel over slot + slot quick-upgrade arrow click; e.g. Stage 1 upgrade 2 = 1 frame instead of 2, and Stage 1 upgrade 2 + Stage 2 upgrade 2 = 1 frame instead of 4). When UpgradeBar is open (selected slot, or after a buy/swap/copy line opens it), numeric upgrade does up to 3 levels/frame (scroll wheel + slot quick-upgrade arrow + side UpgradeBar + button) and numeric downgrade does up to 2 levels/frame (scroll-wheel down + side UpgradeBar - button); downgrade without UpgradeBar uses 1 level/frame wheel notches. Quick-action lines sharing a host UI block use the conservative wheel+arrow counts. Examples: (1) Launcher buy coil + Stage 1 upgrade 2 + Stage 2 upgrade 2 completes in 2 frames instead of 6 because the stage upgrades fuse into the buy frames. (2) UI commands (buy/swap/copy) are never collapsed into each other, and a UI host plus a quick action on the same slot are not packed together (copy checks source+target slots). (3) END frame saving: when a shop sequence is followed by END, the first Ready/Enter is pressed on the last shop line final input frame after the shop transaction (shop input first, Enter second), so the last shop line keeps its frames, END only needs the progress-screen Enter next frame, and 1 frame is saved (END reports 1 frame plus [END overlap: -1f] and an overlap note). (4) Quick sells: direct sell uses two complete Ctrl-click pairs in 1 frame instead of 2; quick sells on different slots group together; a direct sell immediately after a same-slot swap reuses the swap first Ctrl-click 500 ms window with a single Ctrl-click on the replacement frame (0 extra frames). (5) Copy action: Stage 1 copy -> Stage 2 is a 1-frame Shift+drag copy host into an unlocked empty same-type target and can pack with quick actions on other slots. Recommendation: quick selling items can be grouped together to save on inputs and frames. The first ctrl-click makes a 500 ms window where this is possible, so if you're selling multiple items in a single shop sequence, put those sales as close together as you can. The planner also marks faster equivalent rewrites (for example buy item + upgrade N -> buy item max + downgrade D computed from the item base max level) with a transparent red box over the two lines; right-click the box for the suggestion, frame saving, caveat (assuming over-levels are disabled or no over-level is affordable and buy max can afford the base max level), and press Enter to apply. Sort button packing: with Input packing on, buy/swap item selections also compare the BuyBar sort orders (price -> name -> magic registry/index, cycled by the stock SortButton) for the currently unlocked items. Each sort button click costs 1 host input frame, is only used when the total sort clicks + scroll frames is strictly lower than staying in the current mode (ties keep scrolling), and a sort change persists for later selections in the same run (so one click can save scroll frames on several items). If the game's current sort mode already puts the item in the top 6 visible rows, no scroll frame or sort click is needed. A fresh START begins in price mode; pack unlocks refresh the lists. See the dedicated INPUT PACKING section in COMMANDS.txt for use cases."><input id="inputPacking" type="checkbox"> Input packing</label>
+            <button id="btnSkipCutscene">Skip Cutscene</button>
+            <button id="btnPlannerStop">Stop</button>
+            <button id="btnPlannerClear">Clear</button>
+            <button id="btnDeleteSaveMenu" title="Deletes the save slot named by the planner START line (slot 1-6), or the most recently used save slot if there is no START line, then returns the game to the main menu.">Delete Save &amp; Main Menu</button>
+            <label title="Skip the Delete Save &amp; Main Menu confirmation dialog on future clicks. Also available as an option in the confirmation dialog."><input id="deleteSaveNoConfirm" type="checkbox"> Don't ask again</label>
+            <span id="plannerStatus" class="muted">idle</span>
+          </div>
+          <div class="row controls">
+            <span id="tasAttemptStatus" class="muted">TAS attempt: idle</span>
+          </div>
+          <div class="row controls">
+            <span id="spaceEntryStatus" class="muted" title="Records the exact SWF frame when the SpaceIndicator triggers GameEngine.toSpaceMiniGame() (space entry / SpaceStage start).">Space entry: not reached</span>
+            <button id="btnSpaceEntryCopy" title="Copy the recorded space entry frame/time details as JSON.">Copy space entry</button>
+            <button id="btnSpaceEntryClear" title="Clear the recorded space entry frame and reset the SWF space marker.">Clear space entry</button>
+          </div>
+          <div class="row controls">
+            <label title="TESTING ONLY (not TAS-valid): while checked, disable obstacle spawning (clearing existing obstacles) and force wind to 0 via TAS_obstacles testoff/teston. Uncheck to restore stock obstacles and wind."><input id="testDisableObstaclesWind" type="checkbox"> Testing: disable obstacles + wind</label>
+            <span id="testDisableObstaclesWindStatus" class="muted small">stock obstacles/wind</span>
+          </div>
+          <div class="row controls" id="cleanPathRow">
+            <label title="Day Planner option (requires Force RNG ON). Planner START tokens cleanPath=all / obstacleRng=all (or =1-5, =off; bare cleanPath = all days; clean path/phrase aliases accepted) set the same checkbox and day input for that START/save and auto-enable Force RNG if needed, so a planner can carry its own RNG opt-ins. Checking this box automatically adds cleanPath=<target days> to the first planner START line (target-day edits update the token; unchecking removes it). Target one day, several days, a range, or all days: examples 1, 2, 2,4,6, 1-5, 1-3,5,7-9, or all. For each matching day's END/DAY, arms realistic natural obstacle RNG: obstacles keep the stock altitude-weighted type distribution, stock AI/flip/size randomness and normal spawn cadence; the spawn-angle jitter draw is rejection-sampled from normal in-range uniform values until the obstacle has enough lateral clearance from the current travel segment, so every consumed value is legal and follows the stock distribution (no impossible values, no forced PaperPlane/all-behind trail, no removal or suppression). Clean mode is cleared when each day returns to the shop and re-arms automatically on the next targeted day; non-targeted days stay stock. Stats per targeted day are kept in window.tas.getCleanPathHistory() and the last day in window.tas.getCleanPathLastResult(). You can also put clean:true on a DAY line or use planner lines RNG clean, RNG clean day=N, RNG clean days=1-5, RNG clean all, RNG clean off."><input id="cleanPathEnabled" type="checkbox"> Realistic obstacle RNG (clean path, natural) for days <input id="cleanPathDay" type="text" value="1" placeholder="1,2,5 or 1-10 or all" style="width:130px;"></label>
+            <span id="cleanPathStatus" class="muted small">off</span>
+          </div>
+          <div class="row controls" id="diyFullPowerRow">
+            <label title="Day Planner option (requires Force RNG ON). Planner START tokens diyFullPower=all / diy=1-5 (or =off; bare diy/diyFullPower = all days) set the same checkbox and day input for that START/save and auto-enable Force RNG if needed. Target one day, several days, a range, or all days: examples 1, 2, 2,4,6, 1-5, 1-3,5,7-9, or all. For each matching day's END/DAY, arms natural full-power phase selection for The DIY stage: the game's stock phase weights (good/weak/bad) are kept and the uniform phase-type draw (routed to the diy RNG stream) is rejection-sampled from ordinary in-range random values until it lands in the stock good-phase band, so every accepted phase is a normal good phase with stock power 0.95-1.05 and stock duration 100-220 game frames (no direct phase/power override and no impossible values). Bad/weak rolls are rejected and redrawn legally; accepted-phase stats and the natural probability product are tracked. The option is cleared when each day returns to the shop and re-arms automatically on the next targeted day; non-targeted days stay stock. Stats per targeted day are kept in window.tas.getDiyFullPowerHistory() and the last day in window.tas.getDiyFullPowerLastResult(). It only affects flights using The DIY stage. You can also put diy:true on a DAY line or use planner lines RNG diy, RNG diy day=N, RNG diy days=1-5, RNG diy all, RNG diy off."><input id="diyFullPowerEnabled" type="checkbox"> The DIY full power (good phases, natural) for days <input id="diyFullPowerDay" type="text" value="1" placeholder="1,2,5 or 1-10 or all" style="width:130px;"></label>
+            <span id="diyFullPowerStatus" class="muted small">off</span>
+          </div>
+          <div id="plannerTextWrap" class="planner-text-wrap">
+            <textarea id="plannerText" rows="8" spellcheck="false" placeholder="Launcher Buy Slingshot&#10;Stage 1 Sell -> Sonic Burst&#10;Boost 1 Upgrade max&#10;END&#10;DAY slingshot click clicks=1 offset=2 hold=6 gap=8"></textarea>
+            <div id="plannerGhostOverlay" class="planner-ghost-overlay" aria-hidden="true"></div>
+            <div id="plannerRecOverlay" class="planner-rec-overlay" aria-hidden="true"></div>
+            <div id="plannerRecPopup" class="planner-rec-popup" hidden></div>
+          </div>
+          <div class="muted small">Format: &lt;slot&gt; &lt;buy|sell|upgrade|downgrade|copy&gt; [item|amount|max] [-&gt; replacement|target slot]. Slots: Body, Launcher, Stage 1-4, Boost 1-4. Use <code>END</code> (or <code>READY</code>/<code>NEXT DAY</code>) to end the shop and start the next day. Bonus shop / black market menu commands: <code>open bp shop</code>, <code>upgrade &lt;bonus shop slot&gt; &lt;times|max&gt;</code>, <code>leave bonus shop</code>, <code>open black market</code>, <code>open my purchases</code>, <code>enter code: &lt;code&gt;</code>, <code>buy &lt;black market item&gt; [count]</code>, <code>convert &lt;sardines&gt; sardines to bp</code>, <code>open pack [1-4] [repeat N]</code> (in the black market: buys a Booster Pack and uses Buy Another Pack N times), <code>leave my purchases</code>, <code>leave black market</code>. Speed commands (stock Time Warp F/G keys, requires the Time Warp upgrade; no direct speed writes): <code>fast forward</code> / <code>ff</code> / <code>turbo</code> (toggle x1.45), <code>slowmo</code> / <code>slomo</code> (toggle x0.33), <code>normal speed</code> / <code>norm</code> (back to x1), or explicit <code>speed fast</code> / <code>speed slow</code> / <code>speed normal</code>. Day save-state / resume commands: <code>REWIND &lt;day&gt;</code> (or <code>REWIND LAST</code>) restores that day's full profile snapshot and reopens the shop for that day (requires Auto-save state each day to have captured it); <code>START FROM HERE</code> (aliases <code>START HERE</code>, <code>FROM HERE</code>, <code>RESUME HERE</code>) makes the planner ignore every line before it and play only the lines after it (put it before the first line you want to run; works with or without a following <code>START</code>). Put <code>DAY</code> after <code>END</code> to drive the launcher. <b>START RNG options</b> (same checkboxes as Force RNG / Realistic obstacle RNG / The DIY full power, applied per START/save so the plan is copy-paste self-contained): <code>START 200k 1 fast forceRng cleanPath=all</code>; optional values <code>forceRng=on|off</code>, <code>cleanPath=1-5</code>/<code>cleanPath=off</code> (aliases <code>obstacleRng=all</code>, <code>clean path</code>, bare <code>cleanPath</code> = all days), <code>diyFullPower=all|off</code> (<code>diy</code> alias); obstacle/DIY RNG auto-enables Force RNG for that START, and options omitted on a later START revert to the manual checkbox values for that save. Checking Force RNG or Realistic obstacle RNG automatically adds its token to the first planner START line (checking Realistic obstacle RNG adds <code>cleanPath=</code> with the target days; target-day edits update it; unchecking removes it). Red boxes mark faster equivalent rewrites; right-click a box for the suggestion (press Enter to apply). Autocomplete: while typing a term at the end of a line (e.g. <code>pres</code>), the rest appears in gray - press <b>Tab</b> to accept (e.g. Pressurized gas). Basic autocorrect fixes near-miss planner terms when you finish a word with space/Enter or leave the field.</div>
+          <div class="panel" style="margin-top:8px;" hidden>
+            <h3>TAS Attempt Report</h3>
+            <div class="muted small">Timer starts at the first cutscene begin and ends at space-entry (target-height trigger). End is adjusted from the later ending cutscene using the ASL gap.</div>
+            <div class="row controls" style="margin-top:6px;">
+              <label>Space-entry offset (game frames before cutscene end)</label>
+              <input id="tasEndOffsetFrames" type="number" min="0" max="5000" step="1" value="90" style="width:90px;" />
+              <label>Capture from rel frame</label>
+              <input id="tasCaptureFromRel" type="number" min="0" step="1" value="0" style="width:90px;" />
+              <label>Fast poll after rel frame</label>
+              <input id="tasFastPollFromRel" type="number" min="0" step="1" value="0" style="width:90px;" />
+              <label><input id="tasFrameStepRecord" type="checkbox" /> Frame-step record (slower, exact frames)</label>
+            </div>
+            <textarea id="tasAttemptLog" rows="10" spellcheck="false" readonly placeholder="Run TAS Attempt to generate a report..."></textarea>
+            <div class="row controls" style="margin-top:6px;">
+              <button id="btnReviewPrev">Prev Frame</button>
+              <button id="btnReviewNext">Next Frame</button>
+              <button id="btnReviewMarkEnd">Mark Space Entry</button>
+              <span id="tasReviewPos" class="muted">review: -</span>
+            </div>
+            <img id="tasReviewImage" alt="TAS review frame" style="max-width:100%; display:none; border:1px solid #444; margin-top:6px;" />
+          </div>
+          <details id="dayBuilder" class="day-builder">
+            <summary>DAY action builder</summary>
+            <div class="muted small">
+              Choose a launcher, then add a line to the planner. No-input launchers need no settings. Click launchers use down/up pairs paced by offset, hold, and gap. Tilt Cannon and Big Bertha auto-aim at a target launch angle by steering with the real left/right controls; capture the generated inputs to replay the same run open-loop. Random launchers are forced by feeding the game's own RNG the values it asks for, not by overriding the result.
+            </div>
+            <div class="row controls">
+              <label>Launcher
+                <select id="dayLauncher">
+                  <option value="coil">Coil / Omega Coil</option>
+                  <option value="launchPad">Launch Pad</option>
+                  <option value="emptyLauncher">Empty Launcher</option>
+                  <option value="slingshot">Slingshot</option>
+                  <option value="catapult">Catapult / "Kick" Starter</option>
+                  <option value="bazooka">Bazooka</option>
+                  <option value="grenade">Grenade</option>
+                  <option value="tiltCannon">Tilt Cannon</option>
+                  <option value="bigBertha">Big Bertha</option>
+                  <option value="cannonPowder">Powder Cannon</option>
+                  <option value="steamLauncher">Steamshot</option>
+                  <option value="ufo">Alien Bait</option>
+                  <option value="orbital">Orbital Cannon</option>
+                  <option value="russianRoulette">Russian Roulette</option>
+                  <option value="explosive">Explosives</option>
+                  <option value="nuclearReactor">Nuclear Reactor</option>
+                </select>
+              </label>
+              <label><input id="dayRandom" type="checkbox"> Random launcher/cutscene</label>
+              <button id="btnDayAddLine">Add DAY Line</button>
+            </div>
+            <div class="row controls" id="dayRandomRow">
+              <label>Random launcher
+                <select id="dayRandomLauncher">
+                  <option value="russianRoulette">Russian Roulette</option>
+                  <option value="explosive">Explosives</option>
+                  <option value="nuclearReactor">Nuclear Reactor</option>
+                </select>
+              </label>
+              <label>Result
+                <select id="dayOutcome">
+                  <option value="killer">Killer shot</option>
+                  <option value="hit">Hit</option>
+                  <option value="dud">Dud</option>
+                </select>
+              </label>
+              <label>Cutscene <select id="dayCutscene"><option value="fastest">Fastest</option></select></label>
+            </div>
+            <div class="row controls" id="dayClickRow">
+              <label>Clicks <input id="dayClicks" type="number" min="0" max="99" step="1" value="1"></label>
+              <label>Offset <input id="dayOffset" type="number" min="0" max="9999" step="1" value="0"></label>
+              <label>Hold frames <input id="dayHold" type="number" min="1" max="9999" step="1" value="1"></label>
+              <label>Gap frames <input id="dayGap" type="number" min="1" max="9999" step="1" value="2"></label>
+              <label>Key code <input id="dayKey" type="number" min="-3" max="255" step="1" value="90"></label>
+            </div>
+            <div id="daySpecialRow">
+              <div class="row controls">
+                <button id="btnDayRecordEvents">Record From Timeline</button>
+                <span id="dayEventStatus" class="muted small">Events are frame numbers from the launcher-ready frame. Use down/up or click/hold entries.</span>
+              </div>
+              <textarea id="dayEvents" rows="5" spellcheck="false" placeholder='[{"frame":0,"type":"down","key":90},{"frame":6,"type":"up","key":90}]'></textarea>
+            </div>
+            <div class="row controls" id="dayAngleRow">
+              <label><input id="dayAngleEnabled" type="checkbox" checked> Auto-aim tilt launcher</label>
+              <label>TargetÂ° <input id="dayAngle" type="number" min="-180" max="180" step="0.5" value="0"></label>
+              <button id="btnDayApplyAngle">Apply Now</button>
+              <button id="btnDayCaptureAim">Capture Aim Inputs</button>
+              <span id="dayAngleStatus" class="muted small">actual -</span>
+            </div>
+            <div class="row controls" id="dayPilotRow">
+              <label><input id="dayPilotEnabled" type="checkbox" checked> Piloting</label>
+              <label>TiltÂ° <input id="dayPilotTilt" type="number" min="-180" max="180" step="0.5" value="0"></label>
+              <label><input id="dayPilotBoostStart" type="checkbox"> Boost on start</label>
+              <span class="pilotBoosts">Boosts
+                <label><input id="dayPilotBoost1" type="checkbox" checked>1</label>
+                <label><input id="dayPilotBoost2" type="checkbox" checked>2</label>
+                <label><input id="dayPilotBoost3" type="checkbox" checked>3</label>
+                <label><input id="dayPilotBoost4" type="checkbox" checked>4</label>
+              </span>
+              <label>Mode <select id="dayPilotBoostMode"><option value="tap">Tap</option><option value="hold">Hold</option></select></label>
+              <label>Dur <input id="dayPilotBoostDur" type="number" min="1" max="200" value="20"></label>
+            </div>
+            <div class="row controls" id="dayPilotCondRow">
+              <label>HeightK <input id="dayPilotHeightK" type="number" min="0" step="1" placeholder="off"></label>
+              <label>Time <input id="dayPilotTime" type="number" min="0" placeholder="off"></label>
+              <label><input id="dayPilotFuel" type="checkbox"> Fuel trigger</label>
+              <label>Speed <input id="dayPilotSpeed" type="number" min="0" placeholder="off"></label>
+              <span id="dayPilotStatus" class="muted small">Applies automatically when checked</span>
+            </div>
+            <div class="row controls" id="dayAbortRow">
+              <label><input id="dayAbortEnabled" type="checkbox"> Abort</label>
+              <label>After frames <input id="dayAbortAfter" type="number" min="0" step="1" value="50"></label>
+              <span id="dayAbortStatus" class="muted small">Frames after takeoff from the launcher. If too early, retries every frame until abort registers.</span>
+            </div>
+          </details>
+          <details id="packPlanner" class="day-builder">
+            <summary>Pack Planner</summary>
+            <div class="muted small">
+              <b>Use:</b> pick a pack, card count, and Finish day. Use the force slots or Force column to override cards when Enable forced cards is ticked; Apply force config sends it to the game. <b>Add Pack Line</b> adds an <code>open pack</code> planner line. <b>Immediate continue</b> skips the card screen.
+              <b>Allowed:</b> stock-valid results only: unique unowned item cards, unique unowned Omega fragments, valid category counts, and forced BP cards within this Finish day's BP budget.
+              <b>Not allowed:</b> owned items or Omegas, duplicate item/Omega cards, impossible counts, or over-budget BP cards. Forcing is non-stock and off by default.
+            </div>
+            <div class="row controls">
+              <label title="Explicit opt-in: force the selected pack's cards/count in the SWF. Off keeps stock base-game rolls. Also available with the Max bonus preset; forced formations must be stock-valid card sequences for the current/fresh profile."><input id="packForceEnabled" type="checkbox"> Enable forced cards (non-stock)</label>
+              <label>Pack
+                <select id="packForcePack">
+                  <option value="1">Pack 1 (leftmost)</option>
+                  <option value="2">Pack 2</option>
+                  <option value="3">Pack 3</option>
+                  <option value="4">Pack 4 (rightmost)</option>
+                  <option value="0">Mission pack (single pack, opens via slot 1)</option>
+                </select>
+              </label>
+              <label>Cards in pack <input id="packForceCount" type="number" min="1" max="12" step="1" value="5" style="width:70px;"></label>
+              <label title="Game day the pack is earned/opened (CardOdds runDays). Used for the odds table's runShare/BP budget and to validate that forced BP cards are achievable with the BP budget: day 1 reproduces the old fixed table (500 BP is impossible in a 5-card pack); higher finish days raise runShare/BP budget so higher BP cards can become valid. Does not change the live game day.">Finish day <input id="packFinishDay" type="number" min="1" max="999" step="1" value="1" style="width:70px;"></label>
+              <button id="btnPackAddLine" type="button" title="Append an open pack planner line with this pack/card-count/forced-card snapshot (like Add DAY Line); multiple pack lines can each have their own forced results.">Add Pack Line</button>
+              <label title="When building a pack line with Add Pack Line, include immediateContinue:true: after opening the pack, instantly continue without waiting for card display, returning to the main menu for a new START command. Unchecked leaves the opened pack's card screen displayed waiting for Continue."><input id="packLineImmediateContinue" type="checkbox"> Immediate continue</label>
+              <button id="btnPackForceApply" type="button">Apply force config</button>
+              <button id="btnPackForceClear" type="button">Clear force</button>
+              <span id="packForceStatus" class="muted small">force: off (stock packs)</span>
+            </div>
+            <div class="muted small" id="packForceWarning" style="color:#e0a030;" hidden>Forcing is non-stock. Only stock-valid formations are allowed: unique unowned item/Omega cards, valid category counts, and forced BP cards within this Finish day's BP budget.</div>
+            <div id="packForceSlots" class="row controls"></div>
+            <div class="muted small" id="packForceValidation"></div>
+            <div class="muted small" id="packBpBudgetInfo" style="margin:4px 0; white-space:pre-line;"></div>
+            <div class="row controls" id="packRpModelRow">
+              <label title="Optional: model the Steam-logged-in Sardines/RP card rolls in the table. Off = normal non-Steam browser (RP cards show Steam only)."><input id="packRpModelEnabled" type="checkbox"> Model Steam RP (Sardines) odds</label>
+              <label title="Effective hours since last RP card (sardineHours / _loc3_). Base code subtracts HOURS_PER_RUN = 1 hour from timeAtLastRpEarned for a normal first pack before computing this value, so a fresh-profile first pack is about 1h + real elapsed time.">Hours since last RP <input id="packRpHours" type="number" min="0" max="240" step="0.1" value="1" style="width:80px;"></label>
+              <label title="Base code multiplies the RP roll chance by 0.5 when _afterBooster or _secondOfRun is true."><input id="packRpHalved" type="checkbox"> After-booster/second-of-run (odds x0.5)</label>
+              <span id="packRpModelInfo" class="muted small"></span>
+            </div>
+            <div class="muted small" id="packRpModelNote">
+              Optional Steam RP model: estimates RP/Sardine cards as if logged into Steam. Off = RP cards are Steam only. Hours is the effective time since the last RP card; x0.5 applies after a booster.
+            </div>
+            <details id="packReport" class="day-builder">
+              <summary>Pack &amp; Unlock Report</summary>
+              <div id="packReportText" class="small pack-report">
+                <p><b>Item cards</b> unlock shop items and then leave the pool. Unique per pack.</p>
+                <p><b>Omega fragments</b> need 3 to unlock the Omega item. Unique per pack.</p>
+                <p><b>BP cards</b> give 10-500 BP and come from the BP budget roll. Duplicates allowed.</p>
+                <p><b>Consumables</b> give power items. <b>RP cards</b> give Sardines on Steam.</p>
+                <p><b>Forcing</b> is validated against base-game rolls before the pack opens. Full details in PACK_REPORT.md.</p>
+              </div>
+              <div class="row controls"><button id="btnPackReportCopy" type="button">Copy report text</button></div>
+            </details>
+            <div class="muted small" id="packOddsNote"></div>
+            <div class="scroll-table-wrap pack-table-wrap">
+              <table id="packChanceTable" class="scroll-table pack-table">
+                <thead><tr><th>Card</th><th>Type</th><th>Rule / weight</th><th title="Pack 1 leftmost">Pack 1</th><th title="Pack 2">Pack 2</th><th title="Pack 3">Pack 3</th><th title="Pack 4 rightmost">Pack 4</th><th title="Mission reward pack (internal slot 0)">Mission</th><th>Per-card force</th></tr></thead>
+                <tbody id="packChanceBody"></tbody>
+              </table>
+            </div>
+          </details>
+          <details id="attemptBatch" class="day-builder">
+            <summary>Attempt Batch</summary>
+            <div class="muted small">
+              Runs the planner <b>N times</b> for a TAS and records each attempt's time from the first cutscene frame to the exact space-entry frame (the stock SpaceIndicator trigger that starts SpaceStage). The planner must start with a <code>START</code> line; before every attempt its save slot is deleted and the game returns to the main menu so the run starts fresh. For each attempt the first cutscene frame anchor and exact space entry are captured, then the batch reports per-run ms/frames, the average, the min-max range, and the best run. When <b>Record best run video</b> is checked, each attempt is recorded to WebM and only the best run's recording is kept (replaced whenever a faster attempt finishes) for human review and download: browser mode records the Ruffle canvas 1:1 per accepted SWF game frame using <code>requestFrame()</code>; native Steam mode captures the separate native Ruffle window through <code>tools/native-capture/NativeCapture.exe</code> (960-wide frames streamed to the control panel and encoded with MediaRecorder), with <b>Fallback video FPS</b> as the capture target/fallback FPS (actual encoded fps is reported). Use <b>â—€ Prev frame</b> / <b>Next frame â–¶</b> (or focus the video and press Left/Right) to step the kept video one recorded frame at a time; the frame counter shows the exact frame from the WebM timeline. Run <code>Run</code> or <code>Run Attempt Batch</code> only after loading the modded SWF.
+            </div>
+            <div class="row controls">
+              <label title="Number of fresh-save attempts to run sequentially.">Attempts <input id="batchCount" type="number" min="1" max="999" step="1" value="10" style="width:70px;"></label>
+              <label title="Maximum wall-clock seconds to wait for exact space entry in each attempt before marking it timed out (and stopping the batch).">Timeout per attempt (s) <input id="batchTimeoutSec" type="number" min="5" max="3600" step="1" value="300" style="width:80px;"></label>
+              <label title="Record each attempt from the Ruffle canvas (browser mode, 1:1 game frames) or the native Steam Ruffle window (native mode, window capture) with MediaRecorder and keep only the best run's WebM video for human verification."><input id="batchRecordVideo" type="checkbox" checked> Record best run video</label>
+              <label title="Fallback/capture FPS (5-240, default 65): browser mode uses this only if manual requestFrame() per game frame is unavailable; native Steam window capture targets this FPS and reports the actual encoded FPS.">Fallback video FPS <input id="batchVideoFps" type="number" min="5" max="240" step="1" value="65" style="width:60px;"></label>
+              <button id="btnBatchRun" type="button">Run Attempt Batch</button>
+              <button id="btnBatchStop" type="button" disabled>Stop Batch</button>
+              <span id="batchStatus" class="muted small">Attempt batch: idle</span>
+            </div>
+            <div class="row controls">
+              <button id="btnBatchCopy" type="button">Copy batch report</button>
+              <button id="btnBatchDownloadBest" type="button" disabled title="Download the kept WebM video of the best attempt.">Download best run video</button>
+              <span id="batchBestMeta" class="muted small">best run: none</span>
+            </div>
+            <textarea id="batchReport" rows="10" spellcheck="false" readonly placeholder="Run an attempt batch to see per-run ms, frames, average, range, best run, and best-run video info..."></textarea>
+            <video id="batchBestVideo" controls playsinline muted tabindex="0" title="Best-run recording. Focus the video and press Left/Right arrow keys, or use Prev/Next frame, to advance one recorded frame at a time." style="max-width:100%; display:none; border:1px solid #444; margin-top:6px;"></video>
+            <div id="batchVideoFrameControls" class="row controls" style="display:none;">
+              <span class="muted small">Frame advance:</span>
+              <button id="btnBatchVideoPrevFrame" type="button" title="Pause the video and step back one recorded frame (Left arrow when the video is focused).">â—€ Prev frame</button>
+              <button id="btnBatchVideoNextFrame" type="button" title="Pause the video and step forward one recorded frame (Right arrow when the video is focused).">Next frame â–¶</button>
+              <span id="batchVideoFrameStatus" class="muted small">frame -/-</span>
+            </div>
+          </details>
+        </div>
+        <div class="row controls">
+          <button id="btnSaveState">Save State</button>
+          <button id="btnLoadState">Load State</button>
+          <select id="stateSlot"></select>
+          <button id="btnExportStates">Export States</button>
+          <button id="btnImportStates">Import States</button>
+          <input id="importStatesFile" type="file" accept="application/json" hidden>
+        </div>
+        <div class="row controls">
+          <label title="When checked, each new day at the shop saves one automatic full-profile save state in the SWF: the active save (cash, day, items, upgrades, flight history), all save slots, every item/reward unlock key, bonus-shop items/levels, extra mode unlocks, Black Market purchases (Sardines, consumables, Time Warp, autopilot), tutorial flags, medals and stats. Pick a day and click Rewind to restore that snapshot and reopen the shop for that day; later-day snapshots are discarded so you can test a new branch. Snapshots are stored in memory for this SWF/game session (cleared by a new run's day 1, the Max bonus fresh-profile reset, or Clear Day States). Planner lines: REWIND <day> / REWIND LAST and START FROM HERE."><input id="autoDayStates" type="checkbox"> Auto-save state each day (rewind)</label>
+          <select id="dayStateSlot" title="Saved per-day profile snapshots (current SWF/game session)"></select>
+          <button id="btnRewindDayState" type="button" title="Restore the selected day's full profile snapshot (game progress + all current unlocks) and reopen the shop for that day. Only what comes after that day needs to be replayed.">Rewind to Day State</button>
+          <button id="btnClearDayStates" type="button" title="Remove all automatic day save states for this SWF session (auto-save stays on/off as checked; the next new day will be saved again if on).">Clear Day States</button>
+        </div>
+        <div class="muted small" id="dayStateStatus">Day save states: idle (load the modded SWF).</div>
+        <div class="hint">
+          Modded SWF includes an AS3 TAS bridge (<code>ExternalInterface</code>) for pause/step/fixed-delta, RNG seed control, and live state readout. When the bridge is available, frame advance and brute force can use it for better determinism.
+          Ruffle savestates still depend on Ruffle behavior; for best replay, start from the same state and replay the same inputs with the same RNG seed.
+          The separate <b>Auto-save state each day</b> option stores full in-memory ProfileState day snapshots in the SWF (game progress + all current unlocks) for <b>Rewind to Day State</b> and the planner <code>REWIND &lt;day&gt;</code> command.
+        </div>
+      </section>
+
+      <aside class="side-panel">
+        <details class="card side-dropdown">
+          <summary>Timeline</summary>
+          <div class="row">
+            <div>Frame: <span id="frameCounter">0</span></div>
+            <div>Time: <span id="timeCounter">0:00.000</span></div>
+            <div>Mode: <span id="mode">idle</span></div>
+            <div>Inputs: <span id="inputCount">0</span></div>
+          </div>
+          <div class="row">
+            <label><input id="showTasOverlay" type="checkbox"> Show TAS timer overlay</label>
+            <label title="Freeze the TAS overlay timer when the Nth space entry (SpaceStage start) is recorded. Default 1 stops at the first space entry. Set 2 or more for multi-goal runs such as an any% relay: the timer then keeps counting across mid-plan STARTs in the same planner run and stops at the Nth space entry. 0 = never stop (keep counting after every space entry).">Stop timer after <input id="tasOverlayStopSpaces" type="number" min="0" max="99" step="1" value="1" style="width:56px;"> space entries</label>
+            <span class="muted small">(frames + time since first cutscene frame; 0 = never stop)</span>
+          </div>
+          <div class="row">
+            <label title="Load the SWF with loaderInfo parameter originalBalance=1 (original pre-rebalance physics). Applies when you next click Load Modded SWF or Load Original Steam 1.3.1 SWF."><input id="legacyPhysics" type="checkbox"> Original balance patch (originalBalance=1)</label>
+            <span class="muted small">Applies on next Load SWF click.</span>
+          </div>
+          <div class="row">
+            <button id="btnRecord">Record</button>
+            <button id="btnStop">Stop</button>
+            <button id="btnReplay">Replay</button>
+            <button id="btnClear">Clear</button>
+          </div>
+          <div class="small">Replay alignment: <span id="replayAlignment">not checked</span></div>
+          <div class="row">
+            <button id="btnExportInputs">Export Inputs</button>
+            <button id="btnImportInputs">Import Inputs</button>
+            <input id="importInputsFile" type="file" accept="application/json" hidden>
+          </div>
+          <textarea id="inputLog" spellcheck="false" placeholder="Recorded input events (JSON)"></textarea>
+        </details>
+
+        <details class="card side-dropdown" id="renderingOptionsPanel">
+          <summary>Rendering &amp; FPS Options</summary>
+          <p class="small">Options for Ruffle's renderer preference (<code>preferredRenderer</code>), startup quality (<code>quality</code>), and player/canvas resolution. Renderer and quality are saved in localStorage and apply on the next <b>Load Beta Modded SWF</b>, <b>Load Original Beta SWF</b>, or <b>Apply &amp; Reload SWF</b> (<b>Reset defaults</b> restores Auto/Auto/100%). Render size scales the player and canvas immediately (25-200%; click mapping and TAS overlay adjust automatically) - lower values such as 50-75% render fewer pixels and are usually the biggest FPS lever, and recorded batch videos use the resulting canvas size. Renderer choices: <b>Auto</b> lets Ruffle pick (this build currently defaults to <code>wgpu-webgl</code>); <b>WebGPU</b> uses hardware WebGPU when available and falls back to <code>wgpu-webgl</code> with a logged error if unavailable; <b>WGPU over WebGL</b> selects that backend explicitly. Direct <code>webgl</code> and <code>canvas</code> 2D are shown disabled because this Ruffle build reports <code>Render backend does not support BitmapData.draw</code> for this game and stalls START/menu transitions (they remain accepted by the config/API only for diagnostics). Ruffle quality affects startup rendering; the game's own Fast settings / Antialiasing Off already sets in-game stage quality low. The status box shows selected/loaded options, the actual Ruffle renderer from its startup log, any fallback error, canvas resolution, and WebGPU availability; use the Frame Lag Tracker panel to measure FPS. API: <code>window.tas.getRenderOptions()</code>, <code>setRenderOptions(patch, {reload})</code>, <code>rendererInfo()</code>; localStorage key <code>ltf3_tas_render_options_v1</code>.</p>
+          <div class="row controls">
+            <label title="Ruffle preferredRenderer: Auto (default, this bundled build uses wgpu-webgl), WebGPU (hardware WebGPU; falls back to wgpu-webgl if unavailable), or WGPU over WebGL. Direct WebGL and Canvas 2D are disabled because they do not support BitmapData.draw for this game in this Ruffle build. Applies on next SWF load/reload.">Renderer backend
+              <select id="renderBackend">
+                <option value="auto">Auto (Ruffle default)</option>
+                <option value="webgpu">WebGPU (hardware; fallback)</option>
+                <option value="wgpu-webgl">WGPU over WebGL</option>
+                <option value="webgl" disabled>WebGL (direct - unsupported: no BitmapData.draw)</option>
+                <option value="canvas" disabled>Canvas 2D (unsupported: no BitmapData.draw)</option>
+              </select>
+            </label>
+            <label title="Ruffle startup quality stage setting. The game's Fast settings / Antialiasing Off already sets in-game stage quality low; this config value applies at SWF startup. Applies on next SWF load/reload.">Quality
+              <select id="renderQuality">
+                <option value="auto">Auto / game</option>
+                <option value="low">Low (fastest)</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="best">Best (slowest)</option>
+              </select>
+            </label>
+          </div>
+          <div class="row controls">
+            <label title="Scales the Ruffle player/canvas size (25-200%, base 960x600). Lower percentages render fewer pixels and can raise FPS substantially; click mapping and the TAS timer overlay follow the resized player. Applies immediately and persists.">Render size <input id="renderScalePct" type="number" min="25" max="200" step="5" value="100" style="width:70px;">%</label>
+            <button id="btnRenderScaleReset" type="button" title="Set render size back to 100% (base 960x600 target dimensions).">Reset 100%</button>
+          </div>
+          <div class="row controls">
+            <button id="btnRenderApplyReload" type="button" title="Save the selected renderer/quality/size and reload the current SWF so backend/quality take effect (also applies size).">Apply &amp; Reload SWF</button>
+            <button id="btnRenderDefaults" type="button" title="Restore renderer Auto, quality Auto, and render size 100%. Backend/quality apply on next SWF load/reload.">Reset defaults</button>
+          </div>
+          <div id="renderStatus" class="small">rendering: idle</div>
+        </details>
+
+        <details class="card side-dropdown" id="plannerTimingPanel">
+          <summary>Planner Action Timing</summary>
+          <p class="small">Duration of each planner action in accepted SWF frames and wall milliseconds, plus elapsed time since the first cutscene frame of the run. When <b>Input packing</b> is enabled, packed shop lines show a <code>[packed N lines: Xf total vs Yf]</code> marker and an <code>input packing:</code> child line. DAY entries partition the DAY's accepted-SWF-frame duration into the segments that add up to the DAY entry total: launch setup (if any), launcher fire, flight duration (or flight to space), and result -&gt; shop return, plus initial abort trigger/press offsets and day results (cash). Raw simulation <code>game ticks</code> are shown separately (they can outnumber accepted SWF frames under fast-forward and are not planner frames). If the day reaches space (SpaceStage start, recorded synchronously at the stock SpaceIndicator trigger), the DAY entry is extended to the exact space-entry frame (its total includes the flight), reports flight to space + <b>day reached space</b>, and the exact frame is appended as a SPACE ENTRY line and shown in the Day Planner Space entry row. In native mode, simulated Realistic/Input packing shop lines report their planned simulated-input frames; asynchronous native bridge/END pre-arm round-trip latency is not counted as player input frames.</p>
+          <div id="plannerTimingStats" class="small">planner timing: idle</div>
+          <textarea id="plannerTimingLog" rows="14" spellcheck="false" readonly placeholder="Run a planner plan to see per-action frame/ms timings..."></textarea>
+          <div class="row controls">
+            <button id="btnPlannerTimingReset">Reset timing</button>
+            <button id="btnPlannerTimingCopy">Copy timing</button>
+          </div>
+        </details>
+
+        <details class="card side-dropdown" id="splitGeneratorPanel">
+          <summary>Human Split Generator</summary>
+          <p class="small">Turns a completed <b>Planner Action Timing</b> run (the latest timing, or the timing snapshot saved for the <b>best Attempt Batch run</b>) into human-recreation splits for a target time. The <b>Timing source</b> selector switches between the current Planner Action Timing session and the fastest timed attempt of the latest Attempt Batch (lowest wall ms; ties fewer frames - the attempt marked *** BEST *** in the batch report). Each successful attempt snapshots its planner timing, anchor/space-entry wall data, and cutscene intervals when it finishes, so selecting Best Attempt Batch run uses that attempt's own splits and timings, not whichever attempt happened to be last in the Planner Action Timing panel. Uses the same first-cutscene -> exact space-entry run span as Attempt Batch; if no space entry was recorded, it uses the last action end and notes that. <b>Timing basis</b>: <b>Recorded wall</b> (default) uses the actual recorded run duration from first cutscene to space entry, matching Attempt Batch and the program's timers, and costs each lost frame at that run's recorded average ms/frame. <b>Native nominal</b> uses the native frame model (65 fps normal game frames, 24 fps cutscene frames) and costs a lost normal frame at 15.385 ms; use it for native-speed hardware estimates where Ruffle/browser frame pacing is slower than 65 fps. Both baseline times are shown in the output header. Enter a target time to get the exact number of frames a player can lose to the TAS and still meet it (<b>strict sub &lt; target</b> by default). Burned frames are distributed deterministically across splits: unweighted shares are proportional to split frames; tick <b>Weighted distribution</b> to apply the editable risk multipliers (defaults: shop inputs 2x, END/Ready 1.5x, open pack 1.5x, DAY 1x, START 0.5x) multiplied by max(1, split frames). Output mirrors Planner Action Timing and adds cumulative split targets in the selected timing basis. Split targets are cumulative elapsed time from the first cutscene frame.</p>
+          <div class="row controls">
+            <label>Target time <input id="splitTarget" type="text" value="5.000" placeholder="5.000 or 0:05.000" style="width:120px;"></label>
+            <label title="Strict sub: total time must be strictly less than the target. Unchecked allows total time less than or equal to the target."><input id="splitStrict" type="checkbox" checked> Strict (sub / &lt; target)</label>
+          </div>
+          <div class="row controls">
+            <label title="Latest planner timing uses the current/most recent Planner Action Timing session. Best Attempt Batch run uses the Planner Action Timing snapshot captured for the fastest timed attempt of the latest Attempt Batch (lowest wall ms; ties fewer frames, the attempt marked *** BEST *** in the batch report), not the last attempt left in the timing panel.">Timing source
+              <select id="splitTimingSource">
+                <option value="live" selected>Latest planner timing</option>
+                <option value="best">Best Attempt Batch run</option>
+              </select>
+            </label>
+            <span id="splitSourceNote" class="muted small">Timing source: Latest Planner Action Timing</span>
+          </div>
+          <div class="row controls">
+            <label title="Recorded wall: actual performance.now() run duration from first cutscene to space entry, matching Attempt Batch/timers; a lost frame costs the run's recorded average ms/frame. Native nominal: 65 fps normal + 24 fps cutscene frame model (native-speed hardware; ignores Ruffle/browser pacing slowdown); a lost normal frame costs 15.385 ms.">Timing basis
+              <select id="splitBasis">
+                <option value="recorded" selected>Recorded wall (actual run)</option>
+                <option value="nominal">Native nominal (65/24 fps)</option>
+              </select>
+            </label>
+          </div>
+          <div class="row controls">
+            <label title="When checked, burned frames are shared by max(1, split TAS frames) x editable weight. When unchecked, shares are proportional to split TAS frames (all weights 1.0)."><input id="splitWeighted" type="checkbox"> Weighted distribution</label>
+            <button id="btnSplitWeightsReset" type="button" title="Restore the heuristic weight multipliers for every split.">Reset weights</button>
+          </div>
+          <div class="row controls">
+            <button id="btnSplitGenerate" type="button">Generate Splits</button>
+            <button id="btnSplitCopy" type="button">Copy splits</button>
+          </div>
+          <div id="splitStats" class="small">splits: idle</div>
+          <textarea id="splitLog" rows="18" spellcheck="false" readonly placeholder="Run a planner plan (prefer one that reaches space entry), enter a target time, then click Generate Splits."></textarea>
+          <div class="row controls" style="margin-top:8px;"><span class="muted small">Split weights (risk multipliers; applied when Weighted distribution is checked):</span></div>
+          <div id="splitWeightsNote" class="split-weight-note">Weighted OFF: shares are proportional to max(1, TAS frames); tick Weighted distribution to apply editable weights.</div>
+          <div id="splitWeights" class="split-weights"><span class="muted small">Run a planner plan to populate split weights.</span></div>
+        </details>
+
+        <details class="card side-dropdown" id="scrollTablePanel">
+          <summary>Shop Scroll Table</summary>
+          <p class="small">Editable table of shop BuyBar items in the same price order as the game. Unlock checkboxes are shown only for items that are not unlocked by default; always-available items show <code>default</code>. Checkboxes reflect the game's actual unlock flags (including items unlocked naturally by a pack) and are verified/corrected from the game whenever a planner START runs. Row is the 1-based BuyBar row when unlocked in price order; rows 1-6 need no scrolling. Use scroll and Scroll frames can be edited as overrides; Reset edits restores automatic values. With Input packing enabled, BuyBar sort-button packing may instead use the current unlocked list's name or magic (registry/index) order when that costs fewer frames than scrolling; the table's Use scroll/Scroll frames overrides tune the price-order baseline (and scroll duration in every mode; Use scroll off still means no scroll).</p>
+          <div class="row controls">
+            <label>Slot <select id="scrollTableSlot"><option value="">All</option><option value="body">Body</option><option value="launcher">Launcher</option><option value="stage">Stage</option><option value="boost">Boost</option></select></label>
+            <label><input id="scrollOnlyNeeded" type="checkbox"> Only scroll-needed</label>
+            <button id="btnScrollTableRefresh" type="button">Refresh from SWF</button>
+            <button id="btnScrollTableReset" type="button">Reset edits</button>
+            <span id="scrollTableStatus" class="muted small">not loaded</span>
+          </div>
+          <div class="scroll-table-wrap">
+            <table id="scrollTable" class="scroll-table">
+              <thead><tr><th>Slot</th><th>Item</th><th>Cost</th><th>Unlocked</th><th title="1-based row in the current price-sorted BuyBar list">Row</th><th title="Auto-computed from SWF list and visible row count (first 6 rows visible)">Auto scroll</th><th>Use scroll</th><th>Scroll frames</th><th></th></tr></thead>
+              <tbody id="scrollTableBody"></tbody>
+            </table>
+          </div>
+        </details>
+
+        <details class="card side-dropdown" id="obstacleSimPanel">
+          <summary>System 1 Â· Obstacle Probability</summary>
+          <p class="small">Runs the planner with obstacles disabled to capture an obstacle-free flight trace, then retroactively simulates legal obstacle spawns on that clean trajectory (spawn cadence, altitude-weighted types, sizes, motion, hard/soft collisions). First version, El Fuego / current-gear oriented.</p>
+          <div class="row controls">
+            <label title="Disables obstacle spawning in the live game while capturing a System 1 trace."><input id="obsTraceFree" type="checkbox"> Obstacle-free trace mode (disables obstacles)</label>
+          </div>
+          <div class="muted small" id="obsTraceWarning" style="color:#e0a030; margin-top:-4px; margin-bottom:8px;">
+            Warning: obstacle-free trace mode changes live gameplay state (obstacle spawning is disabled; not a valid TAS) and is only for System 1 estimation. Obstacles are restored automatically afterward.
+          </div>
+          <div class="row controls">
+            <label>Trials <input id="obsTrials" type="number" min="100" max="100000" step="100" value="2000" style="width:80px;"></label>
+            <label>Goal height <input id="obsGoal" type="number" min="0" step="1000" placeholder="auto (spaceAlt)" style="width:110px;"></label>
+            <label>Seed <input id="obsSeed" type="number" min="0" step="1" value="12345" style="width:90px;"></label>
+          </div>
+          <div class="row controls">
+            <label><input id="obsConservative" type="checkbox"> Borderline soft classes count as hard</label>
+            <label><input id="obsSoftPenalty" type="checkbox"> Soft-hit peak penalty (heuristic)</label>
+          </div>
+          <div class="row controls">
+            <button id="btnObsTraceRun">Run Obstacle-Free Trace + Estimate</button>
+            <button id="btnObsEstimate">Estimate From Last Trace</button>
+            <button id="btnObsLoadTrace">Load Trace JSON</button>
+            <input id="obsTraceFile" type="file" accept=".json,.txt,.csv" hidden>
+            <button id="btnObsExportTrace">Export Last Trace</button>
+            <button id="btnObsStop">Stop</button>
+          </div>
+          <div class="row controls"><span id="obsStatus" class="muted small">idle</span></div>
+          <textarea id="obsResults" rows="12" spellcheck="false" readonly placeholder="Put one DAY line in the planner (with END before it, plus START/shop lines if needed), enable Obstacle-free trace mode, then click Run Obstacle-Free Trace + Estimate."></textarea>
+        </details>
+
+
+
+        <details class="card side-dropdown">
+          <summary>TAS Bridge State</summary>
+          <div class="row">
+            <div>Bridge: <span id="bridgeStatus">not connected</span></div>
+            <div>RNG calls: <span id="rngCalls">-</span></div>
+          </div>
+          <textarea id="stateLog" spellcheck="false" readonly placeholder="Bridge state will appear here"></textarea>
+        </details>
+
+        <details class="card side-dropdown">
+          <summary>Cutscene Frame Counter</summary>
+          <p class="small">Per-cutscene skip timing: start frame, frames to first Escape (<code>+0f</code> = first available frame), attempts, duration. Mode shows whether detection is per-frame (SWF <code>addFrame</code>) or the 1s heartbeat fallback.</p>
+          <div id="csStats" class="small">cutscene counter: no data yet</div>
+          <textarea id="csLog" rows="8" spellcheck="false" readonly placeholder="Cutscene records will appear here"></textarea>
+          <div class="row controls">
+            <button id="btnCsReset">Reset counters</button>
+            <button id="btnCsCopy">Copy log</button>
+          </div>
+        </details>
+
+        <details class="card side-dropdown">
+          <summary>Frame Lag Tracker</summary>
+          <p class="small">Measures wall time between accepted SWF game frames and counts how many frames took longer than the expected frame budget. Normal game screens are 65 fps (15.38 ms); cutscenes use 24 fps (41.67 ms). Paused/hidden-tab gaps are skipped.</p>
+          <div class="row controls">
+            <label>Target FPS <input id="lagTargetFps" type="number" min="1" max="240" step="1" value="65"></label>
+            <span id="lagBudget" class="muted small">budget: 15.38 ms @ 65 fps (cutscene 41.67 ms @ 24 fps)</span>
+          </div>
+          <div id="lagStats" class="small">lag tracker: no frames yet</div>
+          <textarea id="lagLog" rows="8" spellcheck="false" readonly placeholder="Frames that took longer than expected will appear here..."></textarea>
+          <div class="row controls">
+            <button id="btnLagReset">Reset lag stats</button>
+            <button id="btnLagCopy">Copy lag log</button>
+          </div>
+        </details>
+
+        <details class="card side-dropdown">
+          <summary>Brute Force</summary>
+          <p class="small">Runs from the shop with the current Day Builder settings (the DAY launcher must match the equipped launcher). Each candidate restores a captured in-game day baseline (full profile + RNG stream snapshot; it never touches Day save states), runs END + DAY, and ranks passes by fewest frames from ready to result. Seed mode enables Force RNG and seeds each candidate; launch mode sweeps launch/hold/clicks/angle/events/abort ranges. Fixed interest cash is applied only while BF runs and restored afterward. Workers &gt; 1 is retained in the UI, but runs sequentially in one Ruffle process/tab with the ignored worker count reported (native mode shares one Steam Ruffle process; web Ruffle pauses in background/hidden tabs). Force RNG, RNG streams, interest override and the baseline profile/cash/day are restored when BF finishes. Metrics are actual SWF frames at the current game speed: Slingshot hold is counted in pull ticks (fixed-step physics), while abortAfter counts day ticks after takeoff; at fast speed 1.45x six extra pull ticks cost only ~4 rendered frames. Each result JSON includes launcherFrames/flightFrames/returnFrames and rawTicks (ready/done/takeoff/abort/result ticks, pullTicks, pullNorm, powerMult) for checking the arithmetic.
+          <div class="row controls">
+            <label>Mode
+              <select id="bfMode">
+                <option value="launch">Launch optimization</option>
+                <option value="seed">Seed finding</option>
+              </select>
+            </label>
+            <label>Workers <input id="bfWorkers" type="number" min="1" max="8" step="1" value="1"></label>
+            <label>Max result frames <input id="bfMaxFrames" type="number" min="60" step="1" value="3600"></label>
+          </div>
+          <div class="row controls">
+            <label><input id="bfMinMoneyEnabled" type="checkbox"> Min money <input id="bfMinMoney" type="number" min="0" step="1" value="0"></label>
+            <label><input id="bfRequireFinish" type="checkbox"> Reach finish height</label>
+          </div>
+          <div class="row controls">
+            <label><input id="bfInterestOverride" type="checkbox" checked> Fixed interest cash <input id="bfInterestCash" type="number" min="0" step="1" value="0"></label>
+            <span class="muted small">Used only during brute force to make Money Interest deterministic. Off when BF stops.</span>
+          </div>
+          <div id="bfLaunchOpts">
+            <div class="row controls">
+              <label>Abort after min <input id="bfAbortMin" type="number" min="0" step="1" value="50"></label>
+              <label>max <input id="bfAbortMax" type="number" min="0" step="1" value="200"></label>
+              <label>step <input id="bfAbortStep" type="number" min="1" step="1" value="10"></label>
+            </div>
+            <div class="row controls" id="bfClickOpts">
+              <label>Hold min <input id="bfHoldMin" type="number" min="1" step="1" value="1"></label>
+              <label>max <input id="bfHoldMax" type="number" min="1" step="1" value="30"></label>
+              <label>step <input id="bfHoldStep" type="number" min="1" step="1" value="1"></label>
+              <label>Clicks min <input id="bfClicksMin" type="number" min="0" step="1" value="1"></label>
+              <label>max <input id="bfClicksMax" type="number" min="0" step="1" value="1"></label>
+              <label>step <input id="bfClicksStep" type="number" min="1" step="1" value="1"></label>
+            </div>
+            <div class="row controls" id="bfAngleOpts">
+              <label>Angle min <input id="bfAngleMin" type="number" step="0.5" value="0"></label>
+              <label>max <input id="bfAngleMax" type="number" step="0.5" value="60"></label>
+              <label>step <input id="bfAngleStep" type="number" min="0.1" step="0.1" value="5"></label>
+            </div>
+            <div class="row controls" id="bfSpecialOpts">
+              <label>Event shift min <input id="bfShiftMin" type="number" step="1" value="0"></label>
+              <label>max <input id="bfShiftMax" type="number" step="1" value="0"></label>
+              <label>step <input id="bfShiftStep" type="number" min="1" step="1" value="1"></label>
+            </div>
+          </div>
+          <div id="bfSeedOpts" style="display:none">
+            <div class="row controls">
+              <label>Seed min <input id="bfSeedMin" type="number" min="0" step="1" value="1"></label>
+              <label>max <input id="bfSeedMax" type="number" min="0" step="1" value="100"></label>
+              <label>step <input id="bfSeedStep" type="number" min="1" step="1" value="1"></label>
+            </div>
+          </div>
+          <div class="row controls">
+            <button id="btnBfRun">Run Brute Force</button>
+            <button id="btnBfStop">Stop BF</button>
+            <span id="bfStatus" class="muted small">idle</span>
+          </div>
+          <label>Results</label>
+          <textarea id="bfResults" spellcheck="false" readonly></textarea>
+        </details>
+      </aside>
+    </main>
+  </div>
+
+  <div id="customUnlockOverlay" class="modal-overlay" hidden>
+    <div class="modal-box modal-box-wide" role="dialog" aria-modal="true" aria-labelledby="customUnlockTitle">
+      <h3 id="customUnlockTitle">Custom Unlock Settings</h3>
+      <div class="muted small">Check each unlockable shop item that should be unlocked when the SWF loads. Items with no checkbox are always available; hidden/internal items stay hidden. Changes persist and are applied to the loaded SWF immediately (and on every future SWF load before START).</div>
+      <div class="row controls">
+        <button id="btnUnlockSelectAll" type="button">Select All</button>
+        <button id="btnUnlockSelectNone" type="button">Select None</button>
+        <span id="customUnlockCount" class="muted small"></span>
+      </div>
+      <div id="customUnlockList" class="unlock-list"></div>
+      <div class="row controls" style="justify-content:flex-end;">
+        <button id="btnCustomUnlockApply" type="button">Apply &amp; Close</button>
+        <button id="btnCustomUnlockClose" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="deleteConfirmOverlay" class="modal-overlay" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="deleteConfirmTitle">
+      <h3 id="deleteConfirmTitle">Confirm delete save</h3>
+      <div id="deleteConfirmText" class="small" style="margin:8px 0; color:var(--text);"></div>
+      <label class="small" style="margin:10px 0;"><input id="deleteConfirmDontAsk" type="checkbox"> Don't ask for confirmation again when pressing Delete Save &amp; Main Menu</label>
+      <div class="row" style="justify-content:flex-end;">
+        <button id="btnDeleteConfirmCancel">Cancel</button>
+        <button id="btnDeleteConfirmOk">Delete Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/web/ruffle-seed.js"></script>
+  <script src="/web/ruffle/ruffle.js"></script>
+  <script src="/web/obstacle-data.js?v=beta20261216a"></script>
+  <script src="/web/obstacle-sim.js?v=beta20261216a"></script>
+  <script src="/web/tas.js?v=beta20261223p67"></script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

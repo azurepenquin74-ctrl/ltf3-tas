@@ -1,0 +1,13 @@
+body
+maxstack 1
+localcount 2
+initscopedepth 4
+maxscopedepth 5
+code
+getlocal0
+pushscope
+findpropstrict QName(StaticProtectedNs("src.steamapi:LtF3FRESteamWorks"),"giveUpOnSteam")
+callpropvoid QName(StaticProtectedNs("src.steamapi:LtF3FRESteamWorks"),"giveUpOnSteam"), 0
+returnvoid
+end ; code
+end ; body

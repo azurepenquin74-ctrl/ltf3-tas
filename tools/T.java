@@ -1,0 +1,3 @@
+﻿import com.jpexs.decompiler.flash.SWF; import com.jpexs.decompiler.flash.abc.ABC; import java.io.FileInputStream;
+public class T { public static void main(String[]a)throws Exception{ SWF s; try(FileInputStream f=new FileInputStream(a[0])){s=new SWF(f,false);} ABC abc=s.getAbcList().get(0).getABC();
+System.out.println("int="+abc.constants.getIntCount()+" uint="+abc.constants.getUIntCount()+" double="+abc.constants.getDoubleCount()+" str="+abc.constants.getStringCount()+" ns="+abc.constants.getNamespaceCount()+" nsset="+abc.constants.getNamespaceSetCount()+" multi="+abc.constants.getMultinameCount()); }}
